@@ -106,7 +106,7 @@ w_orig:
   j WIDTH
   nop
 
-# kclass: t0 = 글자 바이트, s1 = 포인터 → v0 = 0 원래 · 1 앞 바이트 · 2 한글(t7 = 장, TMP 기록)
+# kclass: t0 = 글자 바이트, s1 = 포인터 → v0 = 0 원래 · 1 앞 바이트 · 2 한글(t7 = 장, t5 = 글자 칸 {폭, 0, x, y})
 # 쓰는 레지스터: v0 t1..t9 (a0..a3 보존)
 kclass:
   addiu $t1, $t0, -0x81
@@ -167,15 +167,13 @@ kc_xy:
   sll $t6, $t6, 24
   or $t5, $t5, $t6
   ori $t5, $t5, CW
-  lui $t1, %hi(TMPADDR)
-  sw $t5, %lo(TMPADDR)($t1)
   jr $ra
   addiu $v0, $zero, 2
 kc_orig:
   jr $ra
   move $v0, $zero
 
-# kswap: t0 = 글꼴, 스택(호출자 틀) 8..27 에 원래 값 → 표·배율 바꿈 (호출자 sp 기준: 이 함수는 bal 로 불리고 sp 그대로)
+# kswap: t0 = 글꼴, 스택(호출자 틀) 8..27 에 원래 값, 28 에 글자 칸(t5) → 표를 28(sp)로·배율 바꿈. ★코드 쪽(0x168xxx)에 쓰지 않음 — PCSX2 재컴파일러가 자기 수정 코드로 보고 블록을 지워 «Jump to unmapped recLUT page»(12-14)
 kswap:
   lw $t1, 0x18($t0)
   sw $t1, 8($sp)
@@ -187,8 +185,8 @@ kswap:
   sw $t1, 20($sp)
   lw $t1, 0x228($t0)
   sw $t1, 24($sp)
-  lui $t1, %hi(TMPADDR)
-  addiu $t1, $t1, %lo(TMPADDR)
+  sw $t5, 28($sp)
+  addiu $t1, $sp, 28
   sw $t1, 0x18($t0)
   lui $t1, 0x3f40
   sw $t1, 0x224($t0)
@@ -241,6 +239,11 @@ def patches(slus):
     for site, old, new in [(SITE_DRAW, DRAW, kd), (SITE_WIDTH, WIDTH, kw)]:
         assert slus[site - OFF:site - OFF + 4] == jal(old), hex(site)
         out.append((site - OFF, jal(new), jal(old)))
+    # 자막 기본값 켬(언어 0 = 영어 칸 = 한글): 0x20CD48 «sh $a1(-1), 0x26($v1)» → «sh $zero, 0x26($v1)»
+    #  부팅 때 -1(꺼짐)이라 다크 크로니클·오프닝이 무자막판(INTRO·END)으로 나오고 장면 자막도 안 나옴(하스피 12-14). 켬/끔 전환 0x218B28 은 그대로.
+    old = struct.pack('<I', 0xA4650026); new = struct.pack('<I', 0xA4600026)
+    assert slus[0x20CD48 - OFF:0x20CD48 - OFF + 4] == old
+    out.append((0x20CD48 - OFF, new, old))
     return out, dict(k_draw=kd, k_width=kw, tmp=tmp, size=len(blob))
 
 if __name__ == '__main__':

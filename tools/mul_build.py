@@ -33,6 +33,13 @@ def rebuild(d, table, stats):
             piece = b'%d\r%s\r' % (l, s)
             if len(new) + len(piece) <= room: new += piece
             else: stats['dropped'] += 1
+        # ★게임은 다음 자료를 «(p+L) 16바이트 올림 = 블록 끝» 자리에서 읽음(원본 2,588 기록 전부 성립) → L 이 sz-p-15 미만이면
+        #  자료가 어긋나 영상 실수 값을 주소로 읽고 튐(하스피 12-14 «때때로» 장면 R5900 예외). 쓰이지 않는 언어 칸 «9\r 공백 \r» 로 채움.
+        lo = room - 15
+        if len(new) < lo:
+            k = max(3, lo - len(new)); assert len(new) + k <= room
+            new += b'9\r' + b' ' * (k - 3) + b'\r'; stats['pad'] += 1
+        assert (p + len(new) + 15) // 16 * 16 == sz, ('정렬', p, len(new), sz)
         struct.pack_into('<I', d, o + 16 + p - 4, len(new))
         d[o + 16 + p:o + 16 + sz] = new + b'\0' * (room - len(new))
         stats['rec'] += 1

@@ -17,6 +17,9 @@ FS, STROKE = 17, 2
 # 동영상별: 지우는 띠(행), 레터박스 색 표본 행, 줄 가운데 y(한 줄, 두 줄)
 CFG = {'INTROS': dict(er=(406, 462), smp=(464, 476), y=(427, 449)),
        'ENDS': dict(er=(401, 454), smp=(456, 470), y=(417, 440))}
+CFG['INTRO'] = CFG['INTROS']; CFG['END'] = CFG['ENDS']
+# 무자막판(다크 크로니클 다시 보기·자막 끔이 트는 판, 하스피 12-14 «다크크로니클 동영상에 자막 안 나옴») = 자막판 구간을 그림 차이만큼 당겨 씀
+SHIFT = {'INTRO': ('INTROS', -2), 'END': ('ENDS', -1)}
 
 def cues():
     out = {}
@@ -102,4 +105,5 @@ def build(mv, cs):
 
 if __name__ == '__main__':
     C = cues()
-    for mv in sys.argv[1:] or ['INTROS', 'ENDS']: build(mv, C[mv])
+    for k, (sv, off) in SHIFT.items(): C[k] = [(a + off, b + off, ls) for a, b, ls in C[sv]]
+    for mv in sys.argv[1:] or ['INTROS', 'ENDS', 'INTRO', 'END']: build(mv, C[mv])
