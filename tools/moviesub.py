@@ -273,3 +273,48 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+
+def encode_fit(frames, target, il, tmp, gop=15, lo=0.99):
+    """★2026-12-14 디파이언스 실기 «영상·소리 끊김»: 재인코딩이 원본보다 훨씬 작으면 남는 자리 0 채움이 수 MB 덩어리가 되어
+    재생기가 그 그림에서 멈칫함 → 고정 비트율로 원래 바이트의 lo~100% 가 되게 맞춤(GOP 길이도 원본과 같게)."""
+    n = len(frames); dur = n / FPS
+    kbps = target * 8 / dur / 1000 * 0.98
+    best = None; mn = 0.85
+    for it in range(16):
+        if it == 8: mn = 0.0                      # 8번 안에 못 맞추면 최소 비트율 제한을 풀고 계속
+        p = os.path.join(tmp, 'out.m2v')
+        flags = '+cgop+ilme+ildct' if il else '+cgop'
+        k = int(kbps)
+        cmd = [FF, '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '%dx%d' % (W, H), '-r', '30000/1001',
+               '-i', '-', '-c:v', 'mpeg2video', '-pix_fmt', 'yuv420p', '-b:v', '%dk' % k, '-minrate', '%dk' % int(k * mn), '-maxrate', '%dk' % min(9000, int(k * 1.5)),
+               '-bufsize', str(VBV_BITS), '-rc_init_occupancy', str(VBV_BITS * 9 // 10), '-g', str(gop), '-bf', '2', '-sc_threshold', '1000000000', '-flags', flags,
+               '-mpv_flags', '+strict_gop', '-qmin', '1', '-intra_vlc', '1', '-dc', '9', '-fps_mode', 'passthrough']
+        if il: cmd += ['-vf', 'setfield=bff', '-alternate_scan', '1']
+        cmd += ['-f', 'mpeg2video', p]
+        pr = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+        for f in frames: pr.stdin.write(f.tobytes())
+        pr.stdin.close(); assert pr.wait() == 0
+        enc = open(p, 'rb').read(); r = len(enc) / target
+        if r <= 1.0 and (best is None or len(enc) > len(best)): best = enc
+        if lo <= r <= 1.0: break
+        print('  맞춤', it, k, round(r, 3), flush=True) if it >= 6 else None
+        kbps *= (0.985 / r)
+    assert best is not None, '크기 못 맞춤'
+    return best
+
+
+def spread_pad(enc, total):
+    """남는 자리(total - len(enc))를 그림 시작 코드마다 앞에 고르게 0으로 나눠 넣음(한 그림에 몰리면 재생기가 멈칫)."""
+    pad = total - len(enc); assert pad >= 0
+    pos = []; i = 0
+    while True:
+        i = enc.find(b'\x00\x00\x01\x00', i)
+        if i < 0: break
+        pos.append(i); i += 4
+    if not pos or pad == 0: return enc + b'\x00' * pad
+    q, r = divmod(pad, len(pos)); out = bytearray(); last = 0
+    for k, p in enumerate(pos):
+        out += enc[last:p] + b'\x00' * (q + (1 if k < r else 0)); last = p
+    out += enc[last:]; assert len(out) == total
+    return bytes(out)

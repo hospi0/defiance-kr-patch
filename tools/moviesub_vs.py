@@ -28,13 +28,10 @@ def build(mv, cs):
         a, b = G[k][0], G[j][1]; d0 = G[k][2]; n = sum(g[3] for g in G[k:j + 1])
         new += es[last:a]
         fr = [MS.apply(allf[d0 + i], show[d0 + i]) if (d0 + i) in show else allf[d0 + i] for i in range(n)]
-        kbps = (b - a) * 8 / (n / MS.FPS) / 1000
-        for fac in (0.92, 0.8, 0.68, 0.56, 0.45):
-            enc = MS.encode(fr, int(kbps * fac), il, tmp)
-            assert enc.count(b'\x00\x00\x01\x00') == n
-            if len(enc) <= b - a: break
-        else: sys.exit('⛔ 크기 못 맞춤 %s' % mv)
-        worst = min(worst, fac); new += enc + b'\x00' * (b - a - len(enc)); last = b
+        gop = max(set(g[3] for g in G), key=[g[3] for g in G].count)
+        enc = MS.encode_fit(fr, b - a, il, tmp, gop=gop)
+        assert enc.count(b'\x00\x00\x01\x00') == n and len(enc) <= b - a
+        worst = min(worst, len(enc) / (b - a)); new += MS.spread_pad(enc, b - a); last = b
     new += es[last:]; assert len(new) == len(es)
     out, cap, ln = R.remux(src, bytes(new)); assert len(out) == len(src)
     open(MS.J('work', 'build', 'movie', mv + '.PSS'), 'wb').write(out)
